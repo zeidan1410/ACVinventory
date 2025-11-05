@@ -5,13 +5,14 @@ Firebase console → Project settings → Your apps → Web app → SDK setup an
 Enable: Authentication (Anonymous) and Firestore.
 */
 window.FB = window.FB || {};
-window.FB.config = {
-  apiKey: "PASTE_HERE",
-  authDomain: "PASTE_HERE.firebaseapp.com",
-  projectId: "PASTE_HERE",
-  storageBucket: "PASTE_HERE.appspot.com",
-  messagingSenderId: "PASTE_HERE",
-  appId: "PASTE_HERE"
+const firebaseConfig = {
+  apiKey: "AIzaSyCfWf8g3PGUYwQE1vtfO0Rbs5kns8MNJWY",
+  authDomain: "acv-inventory.firebaseapp.com",
+  projectId: "acv-inventory",
+  storageBucket: "acv-inventory.firebasestorage.app",
+  messagingSenderId: "781028088486",
+  appId: "1:781028088486:web:a0cc87add7093fbbc6b267",
+  measurementId: "G-M36ZTXQX23"
 };
 
 (function(){
