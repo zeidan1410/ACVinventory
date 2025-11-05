@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACV live inventory — Firebase sync</title>
+<meta name="description" content="Inventory manager with QR labels, scanner, consolidated email alerts, and Firebase cloud sync.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://www.gstatic.com">
+<style>
+  :root{--b:#e5e7eb;--bg:#f8fafc;--fg:#0b1220;--muted:#6b7280;--ok:#15803d;--warn:#b45309;--accent:#111827}
+  @media (prefers-color-scheme: dark){
+    :root{--b:#2a2a2e;--bg:#0a0a0a;--fg:#fafafa;--muted:#9ca3af;--accent:#1f2937}
+    body{background:#0a0a0a;color:#fafafa}
+    .card{background:#0b0b0b;border-color:#2a2a2e}
+    .btn{background:#111827;color:#fff}
+    input,select,textarea{background:#0b0b0b;color:#fafafa;border-color:#2a2a2e}
+    table{color:#fafafa}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .container{max-width:980px;margin:0 auto;padding:16px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .card{background:#fff;border:1px solid var(--b);border-radius:14px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+  .btn{padding:8px 12px;border:1px solid var(--b);border-radius:12px;background:var(--bg);cursor:pointer}
+  .btn.primary{background:var(--accent);color:#fff}
+  .btn.danger{border-color:#fecaca;color:#dc2626}
+  .btn.small{padding:6px 10px;border-radius:10px}
+  input,select,textarea{padding:8px 10px;border:1px solid var(--b);border-radius:10px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:8px;border-bottom:1px solid var(--b)}
+  .muted{color:var(--muted)}
+  .status.ok{color:var(--ok)}
+  .status.warn{color:var(--warn)}
+  .right{margin-left:auto}
+  .error{display:none;margin:12px 0;padding:10px;border:1px solid #fecaca;background:#fff1f2;color:#991b1b;border-radius:8px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+  .modal .box{max-width:560px;width:100%}
+  .hilite{outline:2px solid #2563eb}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+  label.small{font-size:12px;color:var(--muted)}
+  .qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+  .qr-card{border:1px solid var(--b);border-radius:12px;padding:12px;background:#fff}
+  footer a{color:inherit}
+</style>
+<!-- External libs -->
+<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<!-- Firebase (compat CDN for easy setup) -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+<div class="container">
+  <header class="row" style="justify-content:space-between">
+    <div class="row">
+      <div style="width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:var(--accent);color:#fff">🖥️</div>
+      <h1 style="margin:0 0 0 8px;font-size:20px">ACV live inventory (cloud)</h1>
+    </div>
+    <div class="row">
+      <button class="btn" id="printLabels">Print labels</button>
+      <button class="btn" id="scanBtn">Scan QR</button>
+      <button class="btn" id="exportBtn">Export JSON</button>
+      <label class="btn" style="cursor:pointer">Import
+        <input id="importInput" type="file" accept="application/json" style="display:none">
+      </label>
+      <button class="btn primary" id="notifyBtn" title="Email notifications settings">Email alerts</button>
+    </div>
+  </header>
+
+  <div id="err" class="error"></div>
+
+  <section class="card" style="margin-top:12px">
+    <h2 style="margin:0 0 8px 0">Add a screen</h2>
+    <div class="row">
+      <input id="sn" placeholder="Storage number (e.g., S-01)" />
+      <select id="modelSel"><option value="">— Choose model —</option></select>
+      <button class="btn" id="addModelBtn" title="Add a new model to the list">New model</button>
+      <select id="homeSel"><option value="">— Choose storage area —</option></select>
+      <button class="btn" id="addHomeBtn" title="Add a new storage area">New area</button>
+      <button class="btn primary" id="addBtn">Add</button>
+      <div class="right row">
+        <input id="q" placeholder="Search…" />
+      </div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2 style="margin:0 0 8px 0">Screens</h2>
+    <div style="overflow-x:auto">
+      <table id="tbl">
+        <thead>
+          <tr>
+            <th>Screen</th>
+            <th>Model</th>
+            <th>Storage area</th>
+            <th>Current location</th>
+            <th>Until</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="emptyMsg" style="display:none">No screens yet. Add one above.</p>
+  </section>
+
+  <footer class="muted" style="margin-top:12px;font-size:12px">
+    Cloud sync is on. Data is saved to your Firebase project (anonymous auth). Email alerts are still via webhook. |
+    <a href="README.html">README</a>
+  </footer>
+</div>
+
+<!-- Modals (Move, QR, Labels, Scanner, Email Alerts) -->
+<div class="modal" id="moveModal"><div class="box card">
+  <h3 style="margin-top:0">Move screen</h3>
+  <div class="field"><label class="small">Current location</label><input id="mvLoc" placeholder="Room / area name"></div>
+  <div class="field"><label class="small">Until</label><input id="mvUntil" type="date"></div>
+  <div class="row" style="justify-content:flex-end">
+    <button class="btn" id="mvCancel">Cancel</button>
+    <button class="btn primary" id="mvSave">Save</button>
+  </div>
+</div></div>
+
+<div class="modal" id="qrModal"><div class="box card">
+  <div class="row" style="justify-content:space-between">
+    <h3 style="margin:0">QR Code</h3>
+    <div class="row"><button class="btn" id="copyLink">Copy link</button><button class="btn" id="qrClose">Close</button></div>
+  </div>
+  <div id="qrContent" style="margin-top:8px"></div>
+</div></div>
+
+<div class="modal" id="labelsModal"><div class="box card">
+  <div class="row" style="justify-content:space-between">
+    <h3 style="margin:0">QR Labels</h3>
+    <div class="row"><button class="btn" id="labelsPrint">Print</button><button class="btn" id="labelsClose">Close</button></div>
+  </div>
+  <div id="labelsGrid" class="qr-grid" style="margin-top:8px"></div>
+</div></div>
+
+<div class="modal" id="scanModal"><div class="box card">
+  <div class="row" style="justify-content:space-between"><h3 style="margin:0">Scan QR</h3><button class="btn" id="scanClose">Close</button></div>
+  <video id="video" playsinline></video>
+  <canvas id="scanCanvas" style="display:none"></canvas>
+  <p id="scanMsg" class="muted">Point the camera at a screen label.</p>
+</div></div>
+
+<div class="modal" id="notifyModal"><div class="box card">
+  <h3 style="margin-top:0">Email alerts</h3>
+  <p class="muted" style="margin-top:-6px">Sends one consolidated email to these addresses when any screens are past due.</p>
+  <div class="field"><label class="small">Enable alerts</label><label><input type="checkbox" id="notifyEnabled"> Enabled</label></div>
+  <div class="field"><label class="small">Recipient emails (comma-separated)</label><input id="notifyEmails" placeholder="team@yourorg.com, warehouse@yourorg.com"></div>
+  <div class="field"><label class="small">Webhook URL to send email</label><input id="notifyWebhook" placeholder="https://hooks.zapier.com/... or your server endpoint"><span class="muted" style="font-size:12px">Use Zapier/Make or your own endpoint.</span></div>
+  <div class="row" style="justify-content:flex-end"><button class="btn" id="notifyTest">Send test</button><button class="btn" id="notifyCancel">Cancel</button><button class="btn primary" id="notifySave">Save</button></div>
+</div></div>
+
+<!-- App code -->
+<script defer src="firebase-init.js"></script>
+<script defer src="app-firebase.js"></script>
+</body>
+</html>
